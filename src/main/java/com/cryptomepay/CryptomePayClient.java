@@ -10,11 +10,11 @@ import okhttp3.*;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
-import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.*;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -106,7 +106,13 @@ public class CryptomePayClient {
      * @throws CryptomePayException on API or network errors
      */
     public ApiResponse<PaymentData> createPayment(CreatePaymentParams params) throws CryptomePayException {
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+        String nonce = generateNonce();
+
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("api_key", apiKey);
+        body.put("timestamp", timestamp);
+        body.put("nonce", nonce);
         body.put("order_id", params.getOrderId());
         body.put("amount", String.format("%.2f", params.getAmount()));
         body.put("notify_url", params.getNotifyUrl());
@@ -205,10 +211,10 @@ public class CryptomePayClient {
     }
 
     /**
-     * Generate MD5 signature for parameters.
+     * Generate HMAC-SHA256 signature for parameters.
      *
      * @param params Parameters to sign
-     * @return MD5 signature
+     * @return HMAC-SHA256 signature (64 hex characters)
      */
     public String generateSignature(Map<String, Object> params) {
         // Filter and sort
@@ -237,16 +243,40 @@ public class CryptomePayClient {
                     .append(urlEncode(entry.getValue()));
         }
 
-        // Append secret and hash
-        String toHash = queryBuilder.toString() + apiSecret;
-
+        // Generate HMAC-SHA256
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] digest = md.digest(toHash.getBytes(StandardCharsets.UTF_8));
-            return String.format("%032x", new BigInteger(1, digest));
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("MD5 not available", e);
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec secretKeySpec = new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(secretKeySpec);
+            byte[] hash = mac.doFinal(queryBuilder.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) hexString.append('0');
+                hexString.append(hex);
+            }
+            return hexString.toString();
+        } catch (Exception e) {
+            throw new RuntimeException("HMAC-SHA256 error", e);
         }
+    }
+
+    /**
+     * Generate a random nonce string.
+     *
+     * @return 32-character hex string
+     */
+    private String generateNonce() {
+        SecureRandom random = new SecureRandom();
+        byte[] bytes = new byte[16];
+        random.nextBytes(bytes);
+        StringBuilder hexString = new StringBuilder();
+        for (byte b : bytes) {
+            String hex = Integer.toHexString(0xff & b);
+            if (hex.length() == 1) hexString.append('0');
+            hexString.append(hex);
+        }
+        return hexString.toString();
     }
 
     private String urlEncode(String value) {
