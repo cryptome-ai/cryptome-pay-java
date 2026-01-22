@@ -11,6 +11,7 @@ import okhttp3.*;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.*;
 import javax.crypto.Mac;
@@ -142,7 +143,7 @@ public class CryptomePayClient {
         params.put("trade_id", tradeId);
 
         Type responseType = new TypeToken<ApiResponse<OrderData>>() {}.getType();
-        return request("GET", "/order/query", params, responseType);
+        return request("GET", "/merchant/order/query", params, responseType);
     }
 
     /**
@@ -157,7 +158,7 @@ public class CryptomePayClient {
         params.put("order_id", orderId);
 
         Type responseType = new TypeToken<ApiResponse<OrderData>>() {}.getType();
-        return request("GET", "/order/query", params, responseType);
+        return request("GET", "/merchant/order/query", params, responseType);
     }
 
     /**
@@ -190,7 +191,7 @@ public class CryptomePayClient {
     }
 
     /**
-     * Verify webhook signature.
+     * Verify webhook signature (supports both SHA256 and legacy MD5).
      *
      * @param payload The webhook payload as a map
      * @return true if signature is valid
@@ -201,13 +202,102 @@ public class CryptomePayClient {
             return false;
         }
 
-        String receivedSignature = signatureObj.toString();
-        String expectedSignature = generateSignature(payload);
+        String receivedSignature = signatureObj.toString().toLowerCase();
+
+        // Get signature version (default to 1 for legacy MD5)
+        int signatureVersion = 1;
+        Object versionObj = payload.get("signature_version");
+        if (versionObj != null) {
+            try {
+                signatureVersion = Integer.parseInt(versionObj.toString());
+            } catch (NumberFormatException e) {
+                signatureVersion = 1;
+            }
+        }
+
+        String expectedSignature = calculateSignature(payload, signatureVersion).toLowerCase();
 
         return MessageDigest.isEqual(
                 expectedSignature.getBytes(StandardCharsets.UTF_8),
                 receivedSignature.getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    /**
+     * Calculate signature based on version.
+     *
+     * @param params Parameters to sign
+     * @param version Signature version (1=MD5, 2=SHA256)
+     * @return Signature string
+     */
+    private String calculateSignature(Map<String, Object> params, int version) {
+        // Filter and sort
+        TreeMap<String, String> filtered = new TreeMap<>();
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+
+            if (key.equals("signature") || key.equals("signature_version")) continue;
+            if (value == null) continue;
+
+            String strValue;
+            // Format numbers correctly
+            if (key.equals("amount") && value instanceof Number) {
+                strValue = String.format("%.2f", ((Number) value).doubleValue());
+            } else if (key.equals("actual_amount") && value instanceof Number) {
+                strValue = String.format("%.4f", ((Number) value).doubleValue());
+            } else {
+                strValue = value.toString();
+            }
+
+            if (strValue.isEmpty()) continue;
+            filtered.put(key, strValue);
+        }
+
+        // Build query string
+        StringBuilder queryBuilder = new StringBuilder();
+        for (Map.Entry<String, String> entry : filtered.entrySet()) {
+            if (queryBuilder.length() > 0) {
+                queryBuilder.append("&");
+            }
+            queryBuilder.append(entry.getKey()).append("=").append(entry.getValue());
+        }
+
+        String queryString = queryBuilder.toString();
+
+        if (version == 2) {
+            // HMAC-SHA256 (recommended)
+            try {
+                Mac mac = Mac.getInstance("HmacSHA256");
+                SecretKeySpec secretKeySpec = new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+                mac.init(secretKeySpec);
+                byte[] hash = mac.doFinal(queryString.getBytes(StandardCharsets.UTF_8));
+                StringBuilder hexString = new StringBuilder();
+                for (byte b : hash) {
+                    String hex = Integer.toHexString(0xff & b);
+                    if (hex.length() == 1) hexString.append('0');
+                    hexString.append(hex);
+                }
+                return hexString.toString();
+            } catch (Exception e) {
+                throw new RuntimeException("HMAC-SHA256 error", e);
+            }
+        } else {
+            // Legacy MD5 (deprecated)
+            try {
+                MessageDigest md = MessageDigest.getInstance("MD5");
+                byte[] hash = md.digest((queryString + apiSecret).getBytes(StandardCharsets.UTF_8));
+                StringBuilder hexString = new StringBuilder();
+                for (byte b : hash) {
+                    String hex = Integer.toHexString(0xff & b);
+                    if (hex.length() == 1) hexString.append('0');
+                    hexString.append(hex);
+                }
+                return hexString.toString();
+            } catch (Exception e) {
+                throw new RuntimeException("MD5 error", e);
+            }
+        }
     }
 
     /**
