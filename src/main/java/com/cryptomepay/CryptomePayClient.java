@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
  *
  * CreatePaymentParams params = new CreatePaymentParams()
  *     .setOrderId("ORDER_001")
+ *     .setCurrency("USDT")
  *     .setAmount(100.00)
  *     .setNotifyUrl("https://example.com/webhook")
  *     .setChainType(ChainType.BSC);
@@ -107,7 +108,10 @@ public class CryptomePayClient {
      * @throws CryptomePayException on API or network errors
      */
     public ApiResponse<PaymentData> createPayment(CreatePaymentParams params) throws CryptomePayException {
-        String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+        if (!java.util.Arrays.asList("USDT", "USD", "CNY").contains(params.getCurrency())) {
+            throw new IllegalArgumentException("currency must be USDT, USD or CNY");
+        }
+        long timestamp = System.currentTimeMillis() / 1000;
         String nonce = generateNonce();
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -115,7 +119,8 @@ public class CryptomePayClient {
         body.put("timestamp", timestamp);
         body.put("nonce", nonce);
         body.put("order_id", params.getOrderId());
-        body.put("amount", String.format("%.2f", params.getAmount()));
+        body.put("currency", params.getCurrency());
+        body.put("amount", params.getAmount());
         body.put("notify_url", params.getNotifyUrl());
 
         if (params.getRedirectUrl() != null) {
@@ -191,7 +196,7 @@ public class CryptomePayClient {
     }
 
     /**
-     * Verify webhook signature (supports both SHA256 and legacy MD5).
+     * Verify webhook signature (HMAC-SHA256).
      *
      * @param payload The webhook payload as a map
      * @return true if signature is valid
@@ -203,19 +208,7 @@ public class CryptomePayClient {
         }
 
         String receivedSignature = signatureObj.toString().toLowerCase();
-
-        // Get signature version (default to 1 for legacy MD5)
-        int signatureVersion = 1;
-        Object versionObj = payload.get("signature_version");
-        if (versionObj != null) {
-            try {
-                signatureVersion = Integer.parseInt(versionObj.toString());
-            } catch (NumberFormatException e) {
-                signatureVersion = 1;
-            }
-        }
-
-        String expectedSignature = calculateSignature(payload, signatureVersion).toLowerCase();
+        String expectedSignature = calculateSignature(payload).toLowerCase();
 
         return MessageDigest.isEqual(
                 expectedSignature.getBytes(StandardCharsets.UTF_8),
@@ -224,28 +217,27 @@ public class CryptomePayClient {
     }
 
     /**
-     * Calculate signature based on version.
+     * Calculate HMAC-SHA256 signature.
      *
      * @param params Parameters to sign
-     * @param version Signature version (1=MD5, 2=SHA256)
      * @return Signature string
      */
-    private String calculateSignature(Map<String, Object> params, int version) {
+    private String calculateSignature(Map<String, Object> params) {
         // Filter and sort
         TreeMap<String, String> filtered = new TreeMap<>();
         for (Map.Entry<String, Object> entry : params.entrySet()) {
             String key = entry.getKey();
             Object value = entry.getValue();
 
-            if (key.equals("signature") || key.equals("signature_version")) continue;
+            if (key.equals("signature")) continue;
             if (value == null) continue;
 
             String strValue;
             // Format numbers correctly
             if (key.equals("amount") && value instanceof Number) {
-                strValue = String.format("%.2f", ((Number) value).doubleValue());
+                strValue = String.format(java.util.Locale.ROOT, "%.2f", ((Number) value).doubleValue());
             } else if (key.equals("actual_amount") && value instanceof Number) {
-                strValue = String.format("%.4f", ((Number) value).doubleValue());
+                strValue = String.format(java.util.Locale.ROOT, "%.4f", ((Number) value).doubleValue());
             } else {
                 strValue = value.toString();
             }
@@ -265,80 +257,11 @@ public class CryptomePayClient {
 
         String queryString = queryBuilder.toString();
 
-        if (version == 2) {
-            // HMAC-SHA256 (recommended)
-            try {
-                Mac mac = Mac.getInstance("HmacSHA256");
-                SecretKeySpec secretKeySpec = new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-                mac.init(secretKeySpec);
-                byte[] hash = mac.doFinal(queryString.getBytes(StandardCharsets.UTF_8));
-                StringBuilder hexString = new StringBuilder();
-                for (byte b : hash) {
-                    String hex = Integer.toHexString(0xff & b);
-                    if (hex.length() == 1) hexString.append('0');
-                    hexString.append(hex);
-                }
-                return hexString.toString();
-            } catch (Exception e) {
-                throw new RuntimeException("HMAC-SHA256 error", e);
-            }
-        } else {
-            // Legacy MD5 (deprecated)
-            try {
-                MessageDigest md = MessageDigest.getInstance("MD5");
-                byte[] hash = md.digest((queryString + apiSecret).getBytes(StandardCharsets.UTF_8));
-                StringBuilder hexString = new StringBuilder();
-                for (byte b : hash) {
-                    String hex = Integer.toHexString(0xff & b);
-                    if (hex.length() == 1) hexString.append('0');
-                    hexString.append(hex);
-                }
-                return hexString.toString();
-            } catch (Exception e) {
-                throw new RuntimeException("MD5 error", e);
-            }
-        }
-    }
-
-    /**
-     * Generate HMAC-SHA256 signature for parameters.
-     *
-     * @param params Parameters to sign
-     * @return HMAC-SHA256 signature (64 hex characters)
-     */
-    public String generateSignature(Map<String, Object> params) {
-        // Filter and sort
-        TreeMap<String, String> filtered = new TreeMap<>();
-        for (Map.Entry<String, Object> entry : params.entrySet()) {
-            String key = entry.getKey();
-            Object value = entry.getValue();
-
-            if (key.equals("signature")) continue;
-            if (value == null) continue;
-
-            String strValue = value.toString();
-            if (strValue.isEmpty()) continue;
-
-            filtered.put(key, strValue);
-        }
-
-        // Build query string
-        StringBuilder queryBuilder = new StringBuilder();
-        for (Map.Entry<String, String> entry : filtered.entrySet()) {
-            if (queryBuilder.length() > 0) {
-                queryBuilder.append("&");
-            }
-            queryBuilder.append(urlEncode(entry.getKey()))
-                    .append("=")
-                    .append(urlEncode(entry.getValue()));
-        }
-
-        // Generate HMAC-SHA256
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             SecretKeySpec secretKeySpec = new SecretKeySpec(apiSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
             mac.init(secretKeySpec);
-            byte[] hash = mac.doFinal(queryBuilder.toString().getBytes(StandardCharsets.UTF_8));
+            byte[] hash = mac.doFinal(queryString.getBytes(StandardCharsets.UTF_8));
             StringBuilder hexString = new StringBuilder();
             for (byte b : hash) {
                 String hex = Integer.toHexString(0xff & b);
@@ -349,6 +272,16 @@ public class CryptomePayClient {
         } catch (Exception e) {
             throw new RuntimeException("HMAC-SHA256 error", e);
         }
+    }
+
+    /**
+     * Generate HMAC-SHA256 signature for parameters.
+     *
+     * @param params Parameters to sign
+     * @return HMAC-SHA256 signature (64 hex characters)
+     */
+    public String generateSignature(Map<String, Object> params) {
+        return calculateSignature(params);
     }
 
     /**

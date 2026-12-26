@@ -21,6 +21,12 @@ class CryptomePayClientTest {
     }
 
     @Test
+    void testCurrencyRequired() {
+        assertThrows(IllegalArgumentException.class, () -> client.createPayment(new CreatePaymentParams()));
+        assertThrows(IllegalArgumentException.class, () -> client.createPayment(new CreatePaymentParams().setCurrency("EUR")));
+    }
+
+    @Test
     void testInit() {
         assertEquals("sk_test_key", client.getApiKey());
         assertEquals(CryptomePayClient.PRODUCTION_URL, client.getBaseUrl());
@@ -62,7 +68,7 @@ class CryptomePayClientTest {
         String signature1 = client.generateSignature(params);
         String signature2 = client.generateSignature(params);
 
-        assertEquals(32, signature1.length());
+        assertEquals(64, signature1.length());
         assertEquals(signature1, signature2);
     }
 

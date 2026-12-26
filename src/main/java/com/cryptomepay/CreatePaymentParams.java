@@ -7,6 +7,16 @@ public class CreatePaymentParams {
 
     private String orderId;
     private double amount;
+    private String currency;
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public CreatePaymentParams setCurrency(String currency) {
+        this.currency = currency;
+        return this;
+    }
     private String notifyUrl;
     private String redirectUrl;
     private String chainType;

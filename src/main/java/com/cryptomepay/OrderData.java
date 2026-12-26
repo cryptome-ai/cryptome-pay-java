@@ -14,6 +14,24 @@ public class OrderData {
     private String orderId;
 
     private double amount;
+    private String currency;
+    @SerializedName("pricing_mode")
+    private String pricingMode;
+    @SerializedName("fx_rate")
+    private Double fxRate;
+    @SerializedName("fx_source")
+    private String fxSource;
+    @SerializedName("fx_locked_at")
+    private Long fxLockedAt;
+    @SerializedName("is_test")
+    private boolean test;
+
+    public String getCurrency() { return currency; }
+    public String getPricingMode() { return pricingMode; }
+    public Double getFxRate() { return fxRate; }
+    public String getFxSource() { return fxSource; }
+    public Long getFxLockedAt() { return fxLockedAt; }
+    public boolean isTest() { return test; }
 
     @SerializedName("actual_amount")
     private double actualAmount;

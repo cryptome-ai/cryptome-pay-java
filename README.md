@@ -39,6 +39,7 @@ public class Example {
         // Create a payment
         CreatePaymentParams params = new CreatePaymentParams()
             .setOrderId("ORDER_001")
+            .setCurrency("USDT")
             .setAmount(100.00)
             .setNotifyUrl("https://your-site.com/webhook")
             .setChainType(ChainType.BSC);
@@ -72,6 +73,7 @@ CryptomePayClient client = new CryptomePayClient("sk_live_xxx", "your_secret");
 
 CreatePaymentParams params = new CreatePaymentParams()
     .setOrderId("ORDER_" + System.currentTimeMillis())
+    .setCurrency("USDT")
     .setAmount(100.00)
     .setNotifyUrl("https://example.com/webhook")
     .setRedirectUrl("https://example.com/success")  // Optional
@@ -155,6 +157,7 @@ client.useSandbox();
 // Create test payment
 CreatePaymentParams params = new CreatePaymentParams()
     .setOrderId("TEST_001")
+    .setCurrency("USDT")
     .setAmount(100.01)  // Auto-success amount
     .setNotifyUrl("https://webhook.site/test");
 
@@ -220,6 +223,7 @@ public class PaymentController {
             // Create payment
             CreatePaymentParams params = new CreatePaymentParams()
                 .setOrderId("ORD_" + order.getId())
+                .setCurrency(order.getCurrency())
                 .setAmount(order.getAmount())
                 .setNotifyUrl("https://api.example.com/webhooks/cryptomepay")
                 .setRedirectUrl("https://example.com/orders/" + order.getId())
@@ -311,6 +315,7 @@ CryptomePayClient client = new CryptomePayClient("xxx", "secret");
 try {
     CreatePaymentParams params = new CreatePaymentParams()
         .setOrderId("ORDER_001")
+        .setCurrency("USDT")
         .setAmount(100.00)
         .setNotifyUrl("https://example.com/webhook");
 
